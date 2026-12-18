@@ -4,44 +4,61 @@ import Head from 'next/head'
 import Link from 'next/link'
 import api from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
-import { Trip } from '@/types'
 import { formatTripDate } from '@/lib/time'
 import BoardingScanner, { ScanSummary } from '@/components/BoardingScanner'
 
-// A trip is offered here from 12 hours after its departure onward
-const departureMs = (t: Trip) => Date.parse(`${t.departure_date}T${t.departure_time}:00Z`)
+// Trips this person can scan (boarding:myTrips): all for admins, assigned ones for controllers
+type ScanTrip = { id: string; origin: string; destination: string; departure_date: string; departure_time: string }
+const departureMs = (t: ScanTrip) => Date.parse(`${t.departure_date}T${t.departure_time}:00Z`)
 
 export default function ScanPage() {
   const router = useRouter()
   const { user, loading: authLoading } = useAuth()
-  const [trips, setTrips] = useState<Trip[]>([])
+  const [trips, setTrips] = useState<ScanTrip[]>([])
   const [tripId, setTripId] = useState('')
   const [summary, setSummary] = useState<ScanSummary | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
   const [chosen, setChosen] = useState('')
   const [savingScanner, setSavingScanner] = useState(false)
   const [scannerMessage, setScannerMessage] = useState<string | null>(null)
+  const [newController, setNewController] = useState({ email: '', full_name: '' })
+  const [controllerMessage, setControllerMessage] = useState<string | null>(null)
+  const isAdmin = user?.role === 'admin'
+  const canScan = isAdmin || user?.role === 'controller'
 
   useEffect(() => {
-    if (!authLoading && (!user || user.role !== 'admin')) router.push('/login')
-  }, [user, authLoading, router])
+    if (!authLoading && !canScan) router.push('/login')
+  }, [canScan, authLoading, router])
 
   useEffect(() => {
-    if (user?.role !== 'admin' || !router.isReady) return
-    api.get<{ success: boolean; data: Trip[] }>('/admin/trips').then((response) => {
-      const soon = (response.data.data || [])
-        .filter((t) => (t.status === 'scheduled' || t.status === 'full' || t.status === 'completed') && departureMs(t) > Date.now() - 12 * 3_600_000)
-        .sort((a, b) => departureMs(a) - departureMs(b))
+    if (!canScan || !router.isReady) return
+    api.get<{ success: boolean; data: ScanTrip[] }>('/admin/boarding').then((response) => {
+      const soon = (response.data.data || []).filter((t) => departureMs(t) > Date.now() - 12 * 3_600_000)
       setTrips(soon)
       const wanted = typeof router.query.trip === 'string' ? router.query.trip : ''
       setTripId(soon.some((t) => t.id === wanted) ? wanted : soon[0]?.id || '')
     })
-  }, [user, router.isReady])
+  }, [canScan, router.isReady])
 
   useEffect(() => {
     setChosen('')
     setScannerMessage(null)
+    setControllerMessage(null)
   }, [tripId])
+
+  const changeControllers = async (body: { add: { email: string; full_name: string } } | { remove: string }) => {
+    setControllerMessage(null)
+    try {
+      await api.patch('/admin/boarding', { trip_id: tripId, ...body })
+      if ('add' in body) {
+        setNewController({ email: '', full_name: '' })
+        setControllerMessage('Added. They were emailed how to sign in.')
+      }
+      setReloadKey((k) => k + 1)
+    } catch (err) {
+      setControllerMessage((err as { response?: { data?: { error?: string } } }).response?.data?.error || 'Could not save')
+    }
+  }
 
   const scanLink = summary?.scanner?.token ? `${window.location.origin}/scan/${summary.scanner.token}` : null
 
@@ -88,11 +105,11 @@ export default function ScanPage() {
       <div className="max-w-lg mx-auto space-y-4 animate-fade-in">
         <div className="flex items-center justify-between gap-3">
           <h1 className="font-display text-2xl font-bold text-txt-primary">Boarding</h1>
-          <Link href="/admin" className="text-sm text-txt-muted hover:text-txt-secondary">Dashboard</Link>
+          {isAdmin && <Link href="/admin" className="text-sm text-txt-muted hover:text-txt-secondary">Dashboard</Link>}
         </div>
 
         <select className="input-dark" value={tripId} onChange={(e) => setTripId(e.target.value)}>
-          {trips.length === 0 && <option value="">No trips departing soon</option>}
+          {trips.length === 0 && <option value="">{isAdmin ? 'No trips departing soon' : 'No trips assigned to you right now'}</option>}
           {trips.map((t) => (
             <option key={t.id} value={t.id}>
               {t.origin} → {t.destination} · {formatTripDate(t.departure_date, { day: 'numeric', month: 'short' })} {t.departure_time}
@@ -100,7 +117,56 @@ export default function ScanPage() {
           ))}
         </select>
 
-        {trip && summary && (
+        {isAdmin && trip && summary && (
+          <div className="glass rounded-2xl p-4 space-y-3">
+            <div>
+              <p className="text-[10px] font-semibold text-txt-muted uppercase tracking-widest">Controllers</p>
+              <p className="text-xs text-txt-muted mt-1">
+                People who check tickets for this trip with their own sign-in. They don&apos;t need to be admins or passengers,
+                and they only see the trips you add them to.
+              </p>
+            </div>
+            {summary.controllers.map((c) => (
+              <div key={c.id} className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-txt-primary">
+                  {c.full_name || c.email} {c.full_name && <span className="text-xs text-txt-muted">{c.email}</span>}
+                </p>
+                <button type="button" className="text-xs text-txt-muted hover:underline" onClick={() => changeControllers({ remove: c.id })}>
+                  Remove
+                </button>
+              </div>
+            ))}
+            <form
+              className="flex flex-col sm:flex-row gap-2"
+              onSubmit={(e) => {
+                e.preventDefault()
+                changeControllers({ add: newController })
+              }}
+            >
+              <input
+                type="text"
+                className="input-dark"
+                placeholder="Name"
+                value={newController.full_name}
+                onChange={(e) => setNewController({ ...newController, full_name: e.target.value })}
+              />
+              <input
+                type="email"
+                required
+                className="input-dark"
+                placeholder="Email"
+                value={newController.email}
+                onChange={(e) => setNewController({ ...newController, email: e.target.value })}
+              />
+              <button type="submit" className="px-4 py-2 rounded-xl bg-accent text-surface-primary text-sm font-medium whitespace-nowrap">
+                Add
+              </button>
+            </form>
+            {controllerMessage && <p className="text-xs text-txt-secondary">{controllerMessage}</p>}
+          </div>
+        )}
+
+        {isAdmin && trip && summary && (
           <div className="glass rounded-2xl p-4 space-y-3">
             <div>
               <p className="text-[10px] font-semibold text-txt-muted uppercase tracking-widest">Ticket scanner</p>

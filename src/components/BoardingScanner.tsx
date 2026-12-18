@@ -18,6 +18,7 @@ export type ScanSummary = {
   // Admins only
   scanner: { booking_id: string; full_name?: string; token?: string } | null
   with_email: string[]
+  controllers: { id: string; full_name?: string; email: string }[]
 }
 type CheckResult = Partial<ScanPassenger> & {
   result: 'ok' | 'already' | 'not_paid' | 'cancelled' | 'wrong_trip' | 'not_found'
