@@ -39,6 +39,14 @@ export default function Header() {
                     Dashboard
                   </Link>
                 )}
+                {user.role === 'controller' && (
+                  <Link
+                    href="/admin/scan"
+                    className="px-3 py-2 text-sm text-txt-secondary hover:text-accent rounded-lg hover:bg-[rgba(var(--accent),0.06)] transition-all duration-200"
+                  >
+                    Scan tickets
+                  </Link>
+                )}
                 <Link
                   href="/bookings"
                   className="px-3 py-2 text-sm text-txt-secondary hover:text-txt-primary rounded-lg hover:bg-[rgba(var(--overlay),0.04)] transition-all duration-200"
@@ -93,6 +101,15 @@ export default function Header() {
                     className="block px-3 py-2 text-sm text-txt-secondary hover:text-accent rounded-lg hover:bg-[rgba(var(--accent),0.06)] transition-colors"
                   >
                     Dashboard
+                  </Link>
+                )}
+                {user.role === 'controller' && (
+                  <Link
+                    href="/admin/scan"
+                    onClick={() => setMobileOpen(false)}
+                    className="block px-3 py-2 text-sm text-txt-secondary hover:text-accent rounded-lg hover:bg-[rgba(var(--accent),0.06)] transition-colors"
+                  >
+                    Scan tickets
                   </Link>
                 )}
                 <Link

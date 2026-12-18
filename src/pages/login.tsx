@@ -105,7 +105,7 @@ export default function LoginPage() {
               <h2 className="font-display font-bold text-lg text-txt-primary">Student</h2>
             </div>
             <p className="text-xs text-txt-muted mb-5">
-              Use your <span className="text-accent">@daust.org</span> email
+              Use your <span className="text-accent">@daust.org</span> email. Ticket controllers: use the email the DaBus team added.
             </p>
 
             <div className="space-y-4">

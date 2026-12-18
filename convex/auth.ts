@@ -176,7 +176,6 @@ export const requestStudentMagicLink = mutation({
     try {
       const email = normalizeEmail(args.email);
       assertValidEmail(email);
-      assertAllowedStudentEmail(email);
 
       const existingUser = await ctx.db
         .query("users")
@@ -185,6 +184,8 @@ export const requestStudentMagicLink = mutation({
       if (existingUser?.role === "admin") {
         forbidden("Admins must sign in with password");
       }
+      // Controllers an admin added may use any address; everyone else needs a DAUST one
+      if (existingUser?.role !== "controller") assertAllowedStudentEmail(email);
 
       const existingLinks = await ctx.db
         .query("magic_links")
@@ -251,7 +252,6 @@ export const consumeStudentMagicLink = mutation({
       }
 
       const email = normalizeEmail(link.email);
-      assertAllowedStudentEmail(email);
 
       let user = await ctx.db
         .query("users")
@@ -261,6 +261,7 @@ export const consumeStudentMagicLink = mutation({
       if (user?.role === "admin") {
         forbidden("Admins must sign in with password");
       }
+      if (user?.role !== "controller") assertAllowedStudentEmail(email);
 
       if (!user) {
         const userId = await ctx.db.insert("users", {

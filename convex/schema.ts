@@ -1,7 +1,9 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
-const userRole = v.union(v.literal("student"), v.literal("admin"));
+// student: books seats. controller: also scans tickets on the trips an admin assigns them
+// (trips.controller_ids), and may sign in by email link from any address. admin: everything.
+const userRole = v.union(v.literal("student"), v.literal("controller"), v.literal("admin"));
 const tripStatus = v.union(
   v.literal("scheduled"),
   v.literal("full"),
@@ -79,6 +81,8 @@ export default defineSchema({
     // the link works while the trip is scheduled or full (convex/boarding.ts)
     scanner_booking_id: v.optional(v.id("bookings")),
     scanner_token: v.optional(v.string()),
+    // Controllers who scan tickets for this trip, signed in with their own account
+    controller_ids: v.optional(v.array(v.id("users"))),
     created_at: v.number(),
     updated_at: v.number(),
     legacy_id: v.optional(v.string()),

@@ -55,3 +55,52 @@ export const send = internalAction({
     }
   },
 });
+
+// Tells a controller an admin added them to a trip, and how to sign in (see boarding:addController)
+export const sendController = internalAction({
+  args: { tripId: v.id("trips"), userId: v.id("users") },
+  handler: async (ctx, args) => {
+    const data = await ctx.runQuery(internal.boarding.controllerEmailContext, args);
+    if (!data) return;
+
+    const apiKey = process.env.RESEND_API_KEY;
+    const from = process.env.DABUS_FROM_EMAIL || process.env.RESEND_FROM_EMAIL;
+    const base = process.env.APP_BASE_URL;
+    if (!apiKey || !from || !base) {
+      const message = "Controller email not sent: set RESEND_API_KEY, DABUS_FROM_EMAIL and APP_BASE_URL in Convex env";
+      console.warn(message);
+      await ctx.runMutation(internal.problems.report, { kind: "email", message });
+      return;
+    }
+
+    const { trip } = data;
+    const login = `${base.replace(/\/$/, "")}/login`;
+    const day = new Date(`${trip.departure_date}T00:00:00Z`).toLocaleDateString("en-US", {
+      weekday: "long", day: "numeric", month: "long", timeZone: "Africa/Dakar",
+    });
+    const html = `
+      <p>Hi${data.first_name ? ` ${escapeHtml(data.first_name)}` : ""},</p>
+      <p>The DaBus team added you as a ticket controller for this trip:</p>
+      <p style="font-size:16px"><strong>${escapeHtml(trip.origin)} → ${escapeHtml(trip.destination)}</strong><br>
+        ${escapeHtml(day)} at ${escapeHtml(trip.departure_time)} (Dakar time)</p>
+      <p>To check tickets, <a href="${login}"><strong>sign in to DaBus</strong></a> with this email address
+        (${escapeHtml(data.email)}): we'll email you a sign-in link, no password needed. Then open <strong>Scan tickets</strong>.</p>
+      <p>Thank you!<br>The DaBus team — DAUST Student Government</p>`;
+
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from,
+        to: [data.email],
+        subject: `You're checking tickets for DaBus ${trip.origin} → ${trip.destination}, ${day}`,
+        html,
+      }),
+    });
+    if (!response.ok) {
+      const message = `Controller email failed for trip ${trip.origin} → ${trip.destination} ${trip.departure_date} (${data.email}): ${await response.text()}`;
+      console.error(message);
+      await ctx.runMutation(internal.problems.report, { kind: "email", message });
+    }
+  },
+});
